@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>The Recruiter's Scan</title>
+    <!-- React and Babel -->
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.6/babel.min.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;900&display=swap');
+        
+        body, html { 
+            font-family: 'Inter', sans-serif; 
+            margin: 0; 
+            padding: 0;
+            width: 100vw;
+            height: 100dvh; /* Dynamic viewport height for mobile */
+            background-color: #0f172a; /* Slate 900 */
+            /* CRITICAL: Locks out zooming and native touch scrolling for drag mechanics */
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+            overflow: hidden;
+        }
+
+        /* Animations */
+        .animate-in { animation: fadeIn 0.4s ease-out forwards; }
+        .drop-in { animation: dropIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes dropIn { 
+            from { opacity: 0; transform: translateY(-50px) scale(0.9); } 
+            to { opacity: 1; transform: translateY(0) scale(1); } 
+        }
+
+        .badge-transform {
+            animation: badgePop 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            background-color: #dcfce7 !important; /* Green 100 */
+            border-color: #22c55e !important; /* Green 500 */
+        }
+        @keyframes badgePop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); box-shadow: 0 0 30px rgba(34, 197, 94, 0.6); }
+            100% { transform: scale(0.9) translateY(20px); opacity: 0; }
+        }
+
+        .snap-back {
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .error-shake {
+            animation: shakeError 0.4s ease-in-out;
+            border-color: #f59e0b !important; /* Amber 500 */
+        }
+        @keyframes shakeError {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-10px); }
+            40%, 80% { transform: translateX(10px); }
+        }
+
+        /* Amber Highlight Mechanic */
+        .keyword-highlight {
+            transition: all 0.3s ease;
+            border-radius: 4px;
+            padding: 2px 4px;
+            margin: 0 -4px;
+        }
+        .highlight-active {
+            background-color: #fde68a; /* Amber 200 */
+            color: #92400e; /* Amber 900 */
+            box-shadow: 0 0 0 2px #f59e0b;
+            font-weight: 900;
+        }
+
+        /* Folder Bin Styling */
+        .job-bin {
+            transition: all 0.2s ease;
+        }
+        .job-bin.active-target {
+            transform: scale(1.05) translateY(-10px);
+            background-color: #3b82f6; /* Blue 500 */
+            color: white;
+            box-shadow: 0 -10px 20px rgba(59, 130, 246, 0.4);
+        }
+    </style>
+</head>
+<body>
+    <div id="root" class="w-full h-full flex flex-col"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- Custom Icons ---
+        const Icon = ({ name, className = "w-6 h-6" }) => {
+            const icons = {
+                teacher: <><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></>,
+                architect: <><path d="M2 20h20"/><path d="M5 20V4l7-2 7 2v16"/><path d="M9 20v-4h6v4"/></>,
+                programmer: <><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></>,
+                badge: <><path d="M12 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/><path d="M5 22v-2a7 7 0 0 1 14 0v2"/></>
+            };
+            return <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>{icons[name]}</svg>;
+        };
+
+        // --- Audio System ---
+        const AudioEngine = {
+            ctx: null,
+            init() {
+                if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+            },
+            playChaChing() {
+                if (!this.ctx) return;
+                const osc1 = this.ctx.createOscillator();
+                const osc2 = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc1.connect(gain); osc2.connect(gain); gain.connect(this.ctx.destination);
+                
+                osc1.type = 'sine'; osc2.type = 'triangle';
+                osc1.frequency.setValueAtTime(1200, this.ctx.currentTime);
+                osc2.frequency.setValueAtTime(1600, this.ctx.currentTime);
+                osc1.frequency.exponentialRampToValueAtTime(2400, this.ctx.currentTime + 0.1);
+                osc2.frequency.exponentialRampToValueAtTime(3200, this.ctx.currentTime + 0.1);
+                
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.3, this.ctx.currentTime + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.4);
+                
+                osc1.start(); osc2.start();
+                osc1.stop(this.ctx.currentTime + 0.4); osc2.stop(this.ctx.currentTime + 0.4);
+            },
+            playError() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(80, this.ctx.currentTime + 0.3);
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.3, this.ctx.currentTime + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.3);
+                osc.start(); osc.stop(this.ctx.currentTime + 0.3);
+            }
+        };
+
+        // --- Game Data ---
+        const JOBS = [
+            { id: "teacher", label: "TEACHER", icon: "teacher", color: "border-purple-400" },
+            { id: "programmer", label: "PROGRAMMER", icon: "programmer", color: "border-blue-400" },
+            { id: "architect", label: "ARCHITECT", icon: "architect", color: "border-orange-400" }
+        ];
+
+        const CANDIDATES = [
+            { id: 1, name: "Sarah", text: "Sarah is outgoing and loves meeting new people.", targetJob: "teacher", conflict: "meeting new people", avatar: "👩‍🏫" },
+            { id: 2, name: "Michael", text: "Michael likes solving difficult problems and working alone.", targetJob: "programmer", conflict: "working alone", avatar: "👨‍💻" },
+            { id: 3, name: "Elena", text: "Elena is highly creative and enjoys designing beautiful structures.", targetJob: "architect", conflict: "designing beautiful structures", avatar: "👩‍🎨" },
+            { id: 4, name: "David", text: "David is very patient and loves helping kids learn.", targetJob: "teacher", conflict: "helping kids", avatar: "👨‍🏫" },
+            { id: 5, name: "Wei", text: "Wei is logical and builds fast computer systems.", targetJob: "programmer", conflict: "computer systems", avatar: "👩‍💻" }
+        ];
+
+        // --- Main Component ---
+        function App() {
+            const [view, setView] = useState('start');
+            const [candidateIdx, setCandidateIdx] = useState(0);
+            const [score, setScore] = useState(0);
+            
+            // Drag State
+            const [dragPos, setDragPos] = useState({ x: 0, y: 0 });
+            const [isDragging, setIsDragging] = useState(false);
+            const [cardState, setCardState] = useState('idle'); // idle, success, error
+            const [activeBin, setActiveBin] = useState(null);
+            
+            const initialPos = useRef({ x: 0, y: 0 });
+            const cardRef = useRef(null);
+            const containerRef = useRef(null);
+
+            const currentCandidate = CANDIDATES[candidateIdx];
+
+            const initGame = () => {
+                AudioEngine.init();
+                setCandidateIdx(0);
+                setScore(0);
+                resetCard();
+                setView('play');
+            };
+
+            const resetCard = () => {
+                setDragPos({ x: 0, y: 0 });
+                setCardState('idle');
+                setActiveBin(null);
+                setIsDragging(false);
+            };
+
+            // --- Pointer Event Handlers (Mouse + Touch) ---
+            const handlePointerDown = (e) => {
+                if (cardState !== 'idle') return;
+                setIsDragging(true);
+                initialPos.current = { 
+                    x: e.clientX - dragPos.x, 
+                    y: e.clientY - dragPos.y 
+                };
+                try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                } catch (err) {}
+            };
+
+            const handlePointerMove = (e) => {
+                if (!isDragging) return;
+                const newY = e.clientY - initialPos.current.y;
+                const newX = e.clientX - initialPos.current.x;
+                setDragPos({ x: newX, y: newY });
+
+                if (containerRef.current) {
+                    const rect = containerRef.current.getBoundingClientRect();
+                    // Detect which bin we are hovering over based on X coordinate relative to container
+                    // Only activate if pulled down into the bottom 200px zone of the container
+                    if (e.clientY > rect.bottom - 200) {
+                        const relativeX = e.clientX - rect.left;
+                        const width = rect.width;
+                        
+                        if (relativeX < width / 3) setActiveBin("teacher");
+                        else if (relativeX < (width / 3) * 2) setActiveBin("programmer");
+                        else setActiveBin("architect");
+                    } else {
+                        setActiveBin(null);
+                    }
+                }
+            };
+
+            const handlePointerUp = (e) => {
+                if (!isDragging) return;
+                setIsDragging(false);
+
+                if (activeBin) {
+                    checkDrop(activeBin);
+                } else {
+                    // Snap back to center if dropped too high
+                    setDragPos({ x: 0, y: 0 });
+                }
+            };
+
+            // --- Evaluation Logic ---
+            const checkDrop = (binId) => {
+                if (binId === currentCandidate.targetJob) {
+                    // Correct!
+                    AudioEngine.playChaChing();
+                    setCardState('success');
+                    setScore(s => s + 100);
+                    
+                    setTimeout(() => {
+                        if (candidateIdx + 1 < CANDIDATES.length) {
+                            setCandidateIdx(idx => idx + 1);
+                            resetCard();
+                        } else {
+                            setView('end');
+                        }
+                    }, 800);
+                } else {
+                    // Incorrect!
+                    AudioEngine.playError();
+                    setCardState('error');
+                    setDragPos({ x: 0, y: 0 }); // Snap back
+                    
+                    setTimeout(() => {
+                        setCardState('idle');
+                        setActiveBin(null);
+                    }, 1500); // Hold error state to allow reading
+                }
+            };
+
+            // --- Text Highlighting Utility ---
+            const renderHighlightedText = (text, conflictWord, isError) => {
+                const parts = text.split(new RegExp(`(${conflictWord})`, 'gi'));
+                return parts.map((part, i) => 
+                    part.toLowerCase() === conflictWord.toLowerCase() ? 
+                    <span key={i} className={`keyword-highlight ${isError ? 'highlight-active' : ''}`}>{part}</span> : 
+                    <span key={i}>{part}</span>
+                );
+            };
+
+            // --- Views ---
+            if (view === 'start') {
+                return (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center animate-in bg-slate-900 text-white">
+                        <div className="w-32 h-32 bg-blue-600 rounded-[40px] flex items-center justify-center mb-6 shadow-[0_0_40px_rgba(37,99,235,0.4)] drop-in">
+                            <Icon name="badge" className="w-16 h-16 text-white" />
+                        </div>
+                        <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight">The Recruiter's Scan</h1>
+                        <p className="text-xl text-slate-300 font-medium mb-10 max-w-xs">Read the candidate profile. Drag the card into the correct job folder as fast as you can!</p>
+                        <button 
+                            onClick={initGame}
+                            className="bg-emerald-500 text-white text-3xl font-black px-12 py-5 rounded-full shadow-[0_8px_0_0_#059669] active:shadow-[0_0px_0_0_#059669] active:translate-y-2 transition-all w-full max-w-xs uppercase tracking-widest"
+                        >
+                            START
+                        </button>
+                    </div>
+                );
+            }
+
+            if (view === 'end') {
+                return (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center animate-in bg-emerald-600 text-white">
+                        <div className="text-8xl mb-6 animate-bounce">🤝</div>
+                        <h1 className="text-5xl font-black mb-4 drop-shadow-md">Hired!</h1>
+                        <p className="text-2xl text-emerald-100 font-bold mb-12">Total Score: {score}</p>
+                        <button 
+                            onClick={initGame}
+                            className="bg-white text-emerald-700 text-2xl font-black px-10 py-5 rounded-full shadow-[0_8px_0_0_#a7f3d0] active:shadow-[0_0px_0_0_#a7f3d0] active:translate-y-2 transition-all w-full max-w-xs"
+                        >
+                            Play Again
+                        </button>
+                    </div>
+                );
+            }
+
+            // --- Play View Layout ---
+            return (
+                <div ref={containerRef} className="w-full h-full flex flex-col max-w-md mx-auto bg-slate-900 relative shadow-2xl overflow-hidden">
+                    
+                    {/* Header */}
+                    <div className="shrink-0 flex justify-between items-center p-5 z-10 bg-slate-800/80 backdrop-blur border-b border-slate-700">
+                        <div className="font-black text-slate-400 text-sm tracking-widest uppercase">
+                            Candidate {candidateIdx + 1}/{CANDIDATES.length}
+                        </div>
+                        <div className="font-black text-emerald-400 text-lg">
+                            ${score}
+                        </div>
+                    </div>
+
+                    {/* Middle: Drag Area & Card */}
+                    <div className="flex-1 relative flex items-center justify-center p-6 z-20">
+                        
+                        {currentCandidate && (
+                            <div 
+                                ref={cardRef}
+                                onPointerDown={handlePointerDown}
+                                onPointerMove={handlePointerMove}
+                                onPointerUp={handlePointerUp}
+                                onPointerCancel={handlePointerUp}
+                                style={{
+                                    transform: `translate(${dragPos.x}px, ${dragPos.y}px) rotate(${dragPos.x * 0.05}deg)`,
+                                    cursor: isDragging ? 'grabbing' : 'grab'
+                                }}
+                                className={`
+                                    w-full max-w-sm bg-white rounded-3xl p-8 shadow-2xl border-t-8 border-slate-200 text-center
+                                    ${!isDragging && cardState === 'idle' ? 'snap-back drop-in' : ''}
+                                    ${cardState === 'error' ? 'error-shake snap-back' : ''}
+                                    ${cardState === 'success' ? 'badge-transform' : ''}
+                                `}
+                            >
+                                {/* Default Card Content */}
+                                {cardState !== 'success' && (
+                                    <>
+                                        <div className="w-16 h-16 bg-slate-100 rounded-full mx-auto flex items-center justify-center mb-4 border-2 border-dashed border-slate-300">
+                                            <Icon name="badge" className="w-8 h-8 text-slate-400" />
+                                        </div>
+                                        <h2 className="text-3xl font-black text-slate-800 mb-3">{currentCandidate.name}</h2>
+                                        <p className="text-xl font-medium text-slate-600 leading-relaxed pointer-events-none">
+                                            {renderHighlightedText(currentCandidate.text, currentCandidate.conflict, cardState === 'error')}
+                                        </p>
+                                    </>
+                                )}
+
+                                {/* Success Badge Transformation Content */}
+                                {cardState === 'success' && (
+                                    <div className="flex flex-col items-center justify-center py-4">
+                                        <div className="text-6xl mb-4">{currentCandidate.avatar}</div>
+                                        <h2 className="text-3xl font-black text-green-700">APPROVED</h2>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Bottom: Job Bins (Bottom 45% Zone) */}
+                    <div className="shrink-0 h-48 bg-slate-800 flex items-end p-2 gap-2 border-t-4 border-slate-700 z-10">
+                        {JOBS.map((job) => (
+                            <div 
+                                key={job.id}
+                                className={`
+                                    job-bin flex-1 h-36 bg-slate-700 rounded-t-2xl border-t-8 flex flex-col items-center justify-center text-slate-300
+                                    ${job.color}
+                                    ${activeBin === job.id ? 'active-target' : ''}
+                                `}
+                            >
+                                <Icon name={job.icon} className="w-8 h-8 mb-2" />
+                                <span className="text-[10px] md:text-xs font-black tracking-widest uppercase">{job.label}</span>
+                            </div>
+                        ))}
+                    </div>
+
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
